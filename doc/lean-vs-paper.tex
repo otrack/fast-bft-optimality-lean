@@ -1,0 +1,1098 @@
+% Compile with:  latexmk -xelatex lean-vs-paper.tex
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{fontspec}
+\setmonofont{DejaVu Sans Mono}[Scale=0.85]
+\usepackage{unicode-math}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{fancyvrb}
+\usepackage{booktabs,tabularx,longtable,array}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+% References to the paper (theorem, lemma, line and section numbers) are
+% read from the arXiv version's build: compile ../arxiv/main.tex first.
+\usepackage{xr-hyper}
+\externaldocument[P-]{../arxiv/main}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black]{hyperref}
+\usepackage{refcount}
+\usepackage{titlesec}
+\usepackage{tocloft}
+\setlength{\cftbeforesecskip}{1.5pt}
+\setlength{\cftbeforetoctitleskip}{4pt}
+\setlength{\cftaftertoctitleskip}{4pt}
+\renewcommand{\cftsecfont}{\normalfont}
+\renewcommand{\cftsecpagefont}{\normalfont}
+\usepackage[capitalise,nameinlink]{cleveref}
+\crefname{appendix}{Appendix}{Appendices}
+\pdfstringdefDisableCommands{\def\lean#1{#1}\def\file#1{#1}\def\pref#1{\getrefnumber{P-#1}}}
+
+\setlist{itemsep=2pt,topsep=3pt}
+\setlength{\emergencystretch}{2em}
+\setlength{\parskip}{3pt}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titlespacing*{\subsection}{0pt}{9pt}{4pt}
+
+% ---------------------------------------------------------------- macros
+\definecolor{leanbg}{HTML}{F4F7FB}
+\definecolor{leanframe}{HTML}{3A5F8F}
+\definecolor{paperbg}{HTML}{FBF8F1}
+\definecolor{paperframe}{HTML}{9A7B3C}
+\definecolor{notebg}{HTML}{F3F8F3}
+\definecolor{noteframe}{HTML}{4C7F4C}
+
+% inline Lean / Lean file / paper label
+% (line breaks allowed after _ . / in identifiers and paths)
+\ExplSyntaxOn
+\tl_new:N \l__lv_tl
+\tl_const:Ne \c__lv_us_tl { \char_generate:nn { `_ } { 12 } }
+\tl_const:Ne \c__lv_sl_tl { \char_generate:nn { `/ } { 12 } }
+\cs_generate_variant:Nn \tl_replace_all:Nnn { NVn }
+\cs_new_protected:Npn \__lv_breakable:n #1
+  {
+    \tl_set:Ne \l__lv_tl { \tl_to_str:n {#1} }
+    \tl_replace_all:NVn \l__lv_tl \c__lv_us_tl { \c__lv_us_tl \allowbreak }
+    \tl_replace_all:NVn \l__lv_tl \c__lv_sl_tl { \c__lv_sl_tl \allowbreak }
+    \tl_replace_all:Nnn \l__lv_tl { . } { . \allowbreak }
+    \l__lv_tl
+  }
+\NewDocumentCommand \lean { m } { \texttt { \__lv_breakable:n {#1} } }
+\NewDocumentCommand \file { m } { \textsf { \__lv_breakable:n {#1} } }
+
+\ExplSyntaxOff
+% number of a result, line or section of the paper (arXiv version)
+\newcommand{\pref}[1]{\textup{\getrefnumber{P-#1}}}
+% link to a field described in the appendix
+\newcommand{\fieldref}[2]{\hyperref[#1]{\lean{#2}}}
+\newcommand{\anchor}[1]{\phantomsection\label{#1}}
+% protocol message <TYPE, fields>
+\newcommand{\msg}[2]{\ensuremath{\langle\text{\textsc{#1}},#2\rangle}}
+
+\DefineVerbatimEnvironment{code}{Verbatim}{fontsize=\small,baselinestretch=1.05}
+
+\newtcolorbox{leanbox}[1][]{enhanced,breakable,colback=leanbg,colframe=leanframe,
+  boxrule=0.5pt,arc=1.5pt,left=5pt,right=5pt,top=3pt,bottom=3pt,
+  fonttitle=\small\sffamily\bfseries,coltitle=white,title={Lean\quad #1}}
+\newtcolorbox{paperbox}[1][]{enhanced,breakable,colback=paperbg,colframe=paperframe,
+  boxrule=0.5pt,arc=1.5pt,left=5pt,right=5pt,top=3pt,bottom=3pt,
+  fonttitle=\small\sffamily\bfseries,coltitle=white,title={Paper\quad #1}}
+\newtcolorbox{notebox}[1][]{enhanced,breakable,colback=notebg,colframe=noteframe,
+  boxrule=0.5pt,arc=1.5pt,left=5pt,right=5pt,top=3pt,bottom=3pt,
+  fonttitle=\small\sffamily\bfseries,coltitle=white,title={#1}}
+
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\hypersetup{pdftitle={The Lean formalization of Optimality and Trade-offs in Fast BFT SMR},
+  pdfsubject={Correspondence between the Lean statements and the paper}}
+
+\begin{document}
+
+% ================================================================ PAGE 1
+\begin{center}
+  {\LARGE\bfseries The Lean formalization of\\[2pt]
+   \emph{Optimality and Trade-offs in Fast BFT SMR}}\\[8pt]
+  {\large A companion for the reader of the paper:\\ what the Lean theorems state, and what they assume}\\[8pt]
+  {\small December 2026}
+\end{center}
+
+\paragraph{Purpose.}
+The results of the paper are checked in Lean~4, with the Mathlib library. The
+Lean development is available at
+\url{https://github.com/otrack/fast-bft-optimality-lean}. It contains a
+machine-checked proof of the paper's three results:
+\begin{itemize}
+  \item the \textbf{lower bound} (Theorem~\pref{thm:leaderless-lower-bound}): a deterministic Fast BFT SMR protocol needs $n\ge 5f+1$ replicas;
+  \item the \textbf{upper bound for $n\ge 5f+1$}: the protocol of Algorithms~\pref{alg:execute-committed} and~\pref{alg:replica-part-1} is a Fast BFT SMR protocol;
+  \item the \textbf{upper bound for $n\ge 7f+1$}: so is the simpler protocol of Algorithm~\pref{alg:replica-sevenf-plusone}.
+\end{itemize}
+This companion explains the Lean \emph{statements}, not their proofs: what
+each theorem says, which hypotheses it takes, and how these relate to the
+definitions and results of the paper. The Lean statements are always quoted
+next to the paper's text, so that the reader can compare them.
+
+\paragraph{Conventions.}
+The paper is its arXiv version. Theorem, lemma, definition, algorithm, line
+and section numbers of the paper are those of that version; a section of the
+paper is written ``paper, Section~2'', and sections of this companion are
+links. Lean declarations are written \mbox{\lean{like_this}}. Lean files are
+given relative to the directory \file{FastBFT/} of the repository, except
+\file{Audit.lean} and \file{Consistency.lean}, at its root.
+
+\paragraph{In one sentence.}
+The lower bound is proved \emph{under slightly weaker assumptions} than the paper's:
+protocols need only satisfy a weakened specification, and only against
+Byzantine replicas that simulate correct ones (equivocating or staying
+silent). The upper bounds
+prove \emph{the paper's conclusion}, Definition~\pref{def:leaderless-bft-smr}, from hypotheses that
+restate the pseudocode and the paper's per-view liveness lemmas.
+\Cpageref{sec:glance} states the three theorems.
+
+\renewcommand{\contentsname}{\normalsize Contents}
+{\small\setcounter{tocdepth}{1}\tableofcontents}
+
+\clearpage
+% ================================================================ PAGE 2
+\section*{The three theorems at a glance}\label{sec:glance}
+\addcontentsline{toc}{section}{The three theorems at a glance}
+
+\begin{paperbox}[Theorem \pref{thm:leaderless-lower-bound} (paper, Section~\pref{sec:lower-bound-generalized-leaderless})]
+Any deterministic Fast BFT SMR protocol requires $n \ge 5f+1$ replicas.
+\end{paperbox}
+\vspace{-4pt}
+\begin{leanbox}[\file{LowerBound/Exec/Theorem.lean}]
+\begin{code}
+theorem fast_lower_bound_exec (M : Automaton)
+    (hspec : ∀ σ : Run M, Admissible σ → σ.trace.WeakFastBFTSMR M.Δ σ.gst)
+    {x y : M.Cmd} (hxy : M.conflicts x y) (hpxy : x.payload ≠ y.payload) :
+    5 * M.f + 1 ≤ M.n
+\end{code}
+\end{leanbox}
+\noindent\emph{Reading.} For every deterministic protocol \lean{M} (a state machine per
+replica, \cref{sec:lb-model}), if every admissible run of \lean{M} satisfies a
+\emph{weakening} of Fast BFT SMR (\cref{sec:weak-spec}), and the state
+machine has two conflicting commands with distinct payloads, then $n\ge 5f+1$.
+This holds for every delay bound \lean{M.Δ}, counted in ticks of a discrete
+clock. The assumptions are slightly weaker than the paper's (\cref{sec:lb-compare}).
+
+\medskip
+\begin{paperbox}[Main result (paper, Section~\pref{sec:introduction}), proved in Appendix~\pref{sec:five-f-proofs}]
+``Our main result is an upper bound showing that Fast BFT SMR is achievable with the optimal replication factor of $n\ge 5f+1$ replicas (Algorithm~\pref{alg:replica-part-1}).''\quad Proved by Theorems \pref{thm:safety}, \pref{thm:external-validity}, \pref{thm:liveness} and \pref{thm:optimistic-execution-latency}.
+\end{paperbox}
+\vspace{-4pt}
+\begin{leanbox}[\file{Specification.lean}]
+\begin{code}
+theorem fast_bft_smr (P : Protocol) [WellFoundedLT P.Id] {V : Views P}
+    (hvrp : VoteRequiresValidPropose P) (hexec : ExecutionAxioms P)
+    (hlive : LivenessAxioms P V) (hresub : ResubmissionAxioms P)
+    (T : TimedProtocol P) :
+    T.trace.FastBFTSMR T.Δ T.gst
+\end{code}
+\end{leanbox}
+\noindent\emph{Reading.} Take one execution of the protocol: \lean{P} records the
+messages sent and the commits and executions (\cref{sec:ub-shape}), and
+\lean{T} records when they happen. If this execution obeys the
+pseudocode (the fields of \lean{P} and \lean{T}, \lean{hvrp}, \lean{hexec})
+and the paper's per-view liveness lemmas (\lean{hlive}, \lean{hresub}), then
+its trace satisfies Definition~\pref{def:leaderless-bft-smr} (\cref{sec:ub-derived}).
+
+\medskip
+\begin{paperbox}[Paper, Section~\pref{sec:seven-f-protocol}, proved in Appendix~\pref{sec:seven-f-proofs}]
+``In this section we present a simpler, but suboptimal, fast BFT SMR protocol for $n\geq 7f+1$.''
+\end{paperbox}
+\vspace{-4pt}
+\begin{leanbox}[\file{SevenF/Specification.lean}]
+\begin{code}
+theorem fast_bft_smr (P : Protocol) {good : P.Id → ℕ → Prop}
+    (hvrp : VoteRequiresValidPropose P) (hexec : ExecutionAxioms P)
+    (hlive : LivenessAxioms P good) (hextra : LivenessExtraAxioms P)
+    (T : TimedProtocol P) :
+    T.trace.FastBFTSMR T.Δ T.gst
+\end{code}
+\end{leanbox}
+\noindent\emph{Reading.} The same conclusion for the $n\ge 7f+1$ protocol, with
+fewer hypotheses: this protocol never commits \lean{noop}, which Lean derives,
+so no resubmission and no blocking are involved (\cref{sec:sevenf}).
+
+\medskip
+\noindent All three are proved with no \lean{sorry} and no axiom beyond Lean's
+standard ones (\cref{sec:reproduce}).
+
+\clearpage
+% ================================================================ 2
+\section{The model: paper, Section~\pref{sec:model}, and \file{Model.lean}}\label{sec:model}
+
+All three results use the same definitions, stated once.
+
+\subsection{System, commands and conflicts}\label{sec:system}
+
+\begin{leanbox}[\lean{System}, \lean{System.conflicts}]
+\begin{code}
+structure System where
+  Replica : Type          -- n = number of replicas (System.n)
+  f : ℕ                   -- maximal number of Byzantine replicas
+  Id : Type               -- command identifiers
+  Payload : Type          -- command payloads
+  pconflicts : Payload → Payload → Prop          -- conflicts between payloads
+  pconflicts_symm : ∀ {p q}, pconflicts p q → pconflicts q p
+
+-- in namespace System, for S : System; Command Id Payload is Id × Payload
+abbrev Cmd : Type := Command S.Id S.Payload
+def conflicts (c d : S.Cmd) : Prop :=
+  c ≠ d ∧ S.pconflicts c.payload d.payload
+\end{code}
+\end{leanbox}
+
+The paper assumes that ``commands are unique and have unique,
+collision-resistant identifiers'', and the protocols identify an instance by
+the identifier of its request \msg{Req}{id,x}. The Lean model makes this
+explicit: a \emph{command} is a pair (identifier, payload), and two commands
+conflict when they are distinct and their payloads conflict. Payload
+conflicts need not be irreflexive (two writes to the same key conflict), but
+a command never conflicts with itself.
+
+This distinction matters for one reason: a client whose instance commits
+\lean{noop} resubmits the same \emph{payload} under a fresh identifier
+(paper, Section~\pref{sec:n-ge-5f-plus-1-protocol}, \emph{Resubmission}), i.e.\ submits a new
+\emph{command}. Safety, External Validity and latency are therefore stated
+over commands, and the submission half of Liveness over payloads
+(\cref{sec:def1}).
+
+\subsection{Traces}\label{sec:trace}
+
+A property is a predicate on the observable behaviour of one execution:
+
+\begin{leanbox}[\lean{Trace}]
+\begin{code}
+structure Trace (S : System) where
+  correct       : S.Replica → Prop           -- r is correct
+  correctClient : S.Cmd → Prop               -- the client submitting c is correct
+  submittedAt   : S.Cmd → ℕ → Prop           -- c is submitted at time t
+  executesAt    : S.Replica → S.Cmd → ℕ → Prop  -- r executes c at time τ
+  execBefore    : S.Replica → S.Cmd → S.Cmd → Prop  -- c <_r d
+\end{code}
+\end{leanbox}
+
+Time is a natural number (ticks of a discrete clock); \lean{Δ} and
+\lean{gst} are parameters, in ticks, of the properties that need them. $c <_r d$ means that $r$ executes $c$, and executes
+$d$ later or never. A companion structure \lean{Trace.Sequential} records that a
+replica executes commands one at a time. For the upper bounds, the trace is
+built from the protocol's execution (\cref{sec:ub-shape}); for the lower bound,
+from a run of the automaton (\cref{sec:lb-model}).
+
+\subsection{Definition \pref{def:generalized-leaderless-smr}: BFT SMR}\label{sec:def1}
+
+\begin{paperbox}[Definition \pref{def:generalized-leaderless-smr} (BFT SMR)]
+\textbf{Safety.} Correct replicas execute conflicting commands in the same order.
+\textbf{Liveness.} In an execution with a finite number of submitted commands, if a correct replica executes command $c$ or a correct client submits command $c$, then all correct replicas eventually execute $c$.
+\textbf{External validity.} Every command executed by a correct replica was submitted by some client, and is executed at most once by that replica.
+\end{paperbox}
+
+\begin{leanbox}[Safety, and the weaker Pairwise Safety]
+\begin{code}
+def Order (c d : S.Cmd) : Prop :=
+  ∃ r, T.correct r ∧ T.execBefore r c d ∧ S.conflicts c d
+def Safety : Prop := ∀ c, ¬ Relation.TransGen T.Order c c     -- Order has no cycle
+
+def PairwiseSafety : Prop :=
+  ∀ r r' c d, T.correct r → T.correct r' → S.conflicts c d →
+    (∃ τ, T.executesAt r c τ) → (∃ τ, T.executesAt r d τ) →
+    (∃ τ, T.executesAt r' c τ) → (∃ τ, T.executesAt r' d τ) →
+    T.execBefore r c d → ¬ T.execBefore r' d c
+theorem Safety.pairwise {T : Trace S} (h : T.Safety) : T.PairwiseSafety
+\end{code}
+\end{leanbox}
+
+``Correct replicas execute conflicting commands in the same order'' means that
+there is one order on conflicting commands that every correct replica follows.
+\lean{Safety} states exactly this: the union, over the correct replicas, of
+their execution orders restricted to conflicting pairs is acyclic
+(\lean{TransGen} is the transitive closure). Since $c <_r d$ also holds when
+$r$ never executes $d$, this excludes one correct replica executing only $c$
+and another only $d$, and cycles such as $c_1 <_{r_1} c_2 <_{r_2} c_3 <_{r_3}
+c_1$ in which no replica executes all three commands.
+
+\lean{PairwiseSafety} is \emph{not} a reading of the paper's Safety. It is a
+strictly weaker property: two correct replicas that both execute two
+conflicting commands order them the same way. \lean{Safety.pairwise} proves
+that \lean{Safety} implies it. The upper bounds prove \lean{Safety}. The
+lower-bound proof only needs \lean{PairwiseSafety}, so the lower bound assumes
+only that, which makes it apply to more protocols (\cref{sec:weak-spec}).
+
+\begin{leanbox}[Liveness, External Validity]
+\begin{code}
+def FinitelySubmitted : Prop := {c | ∃ t, T.submittedAt c t}.Finite
+
+def LivenessRelay : Prop :=
+  T.FinitelySubmitted → ∀ r c τ, T.correct r → T.executesAt r c τ →
+    ∀ r', T.correct r' → ∃ τ', T.executesAt r' c τ'
+def LivenessSubmit : Prop :=
+  T.FinitelySubmitted → ∀ c t, T.correctClient c → T.submittedAt c t →
+    ∀ r, T.correct r → ∃ c' τ, c'.payload = c.payload ∧ T.executesAt r c' τ
+
+def NoCreation : Prop :=
+  ∀ r c τ, T.correct r → T.executesAt r c τ → ∃ t, T.submittedAt c t
+def AtMostOnce : Prop :=
+  ∀ r c τ τ', T.correct r → T.executesAt r c τ → T.executesAt r c τ' → τ = τ'
+def ExtValidity : Prop := T.NoCreation ∧ T.AtMostOnce
+\end{code}
+\end{leanbox}
+
+\begin{itemize}
+\item \textbf{Liveness.} In the paper, a command is what a client submits,
+  its payload $x$; each submission carries an identifier $\mathit{id}$
+  (paper, Section~\pref{sec:model}), and a correct client whose instance
+  commits \lean{noop} submits the same command again, under a new
+  identifier (proof of Lemma \pref{lem:bounded-retries}). Lean's commands
+  are the pairs $(\mathit{id},x)$, one per submission (\cref{sec:system}).
+  Liveness is split along its two triggers. The \emph{relay} half (a command
+  executed by a correct replica is executed by all) is stated over pairs,
+  which implies the paper's statement. The \emph{submission} half is stated
+  over payloads, as in the paper: every correct replica executes some pair
+  with the submitted payload, from the first submission or a later one.
+\item \textbf{External Validity} is the paper's, with its two halves named:
+  \lean{NoCreation} (every command executed by a correct replica was
+  submitted) and \lean{AtMostOnce} (a correct replica executes a command at
+  most once). The pair is \emph{Integrity} in the broadcast literature.
+\end{itemize}
+
+\subsection{Definitions \pref{def:conflict-free}--\pref{def:leaderless-bft-smr} and the weakened specification}\label{sec:def234}
+
+\begin{leanbox}[Definitions \pref{def:conflict-free}--\pref{def:optimal-latency} (\lean{Precedes}, \lean{Concurrent}, \lean{ConflictFree}, \lean{OptLatency})]
+\begin{code}
+def Precedes (c d : S.Cmd) : Prop :=
+  ∀ t', T.submittedAt d t' → ∀ r, T.correct r → ∃ τ < t', T.executesAt r c τ
+def Concurrent (c d : S.Cmd) : Prop :=
+  ¬ T.Precedes c d ∧ ¬ T.Precedes d c
+def ConflictFree (c : S.Cmd) : Prop :=
+  ∀ d t', T.submittedAt d t' → T.Concurrent c d → ¬ S.conflicts c d
+def OptLatency (Δ gst : ℕ) : Prop :=
+  ∀ x t, gst ≤ t → T.correctClient x → T.submittedAt x t → T.ConflictFree x →
+    ∀ r, T.correct r → ∃ τ ≤ t + 2 * Δ, T.executesAt r x τ
+\end{code}
+\end{leanbox}
+These are word-for-word renderings of Definitions \pref{def:conflict-free} and
+\pref{def:optimal-latency}. \lean{submittedAt} ranges over valid commands
+only, so ``valid'' is implicit.
+
+\begin{leanbox}[Definitions \pref{def:generalized-leaderless-smr} and \pref{def:leaderless-bft-smr}, and the weakening used by the lower bound]
+\begin{code}
+structure BFTSMR : Prop where
+  safety : T.Safety
+  liveness_relay : T.LivenessRelay
+  liveness_submit : T.LivenessSubmit
+  ext_validity : T.ExtValidity
+structure FastBFTSMR (Δ gst : ℕ) : Prop extends T.BFTSMR where
+  opt_latency : T.OptLatency Δ gst
+
+structure WeakFastBFTSMR (Δ gst : ℕ) : Prop where
+  safety : T.PairwiseSafety
+  liveness_relay : T.LivenessRelay
+  liveness_submit : T.LivenessSubmit
+  no_creation : T.NoCreation                   -- ExtValidity without AtMostOnce
+  opt_solo_latency : T.OptSoloLatency Δ gst  -- OptLatency for a command submitted alone
+
+theorem FastBFTSMR.weak {T : Trace S} {Δ gst : ℕ} (h : T.FastBFTSMR Δ gst) :
+    T.WeakFastBFTSMR Δ gst
+\end{code}
+\end{leanbox}
+
+\anchor{sec:weak-spec}
+\lean{FastBFTSMR} is Definition~\pref{def:leaderless-bft-smr}: BFT SMR (with the readings
+chosen above) and optimal execution latency. \lean{WeakFastBFTSMR} is
+what the lower bound assumes. It weakens Definition~\pref{def:leaderless-bft-smr} where the lower-bound
+proof does not need its full strength:
+\begin{itemize}
+  \item \lean{PairwiseSafety} instead of \lean{Safety};
+  \item External Validity without its at-most-once half (\lean{NoCreation});
+  \item latency only for a command submitted alone (\lean{OptSoloLatency}),
+  which is how the proof uses it: in $\sigma_1$ and $\sigma_5$, ``no other
+  command is submitted''.
+\end{itemize}
+The theorem \lean{FastBFTSMR.weak} shows that Definition~\pref{def:leaderless-bft-smr} implies it.
+
+% ================================================================ 3
+\section{The lower bound}\label{sec:lb}
+
+Theorem~\pref{thm:leaderless-lower-bound} states that any deterministic
+Fast BFT SMR protocol requires $n\ge 5f+1$ replicas. Its proof
+assumes a protocol with $n\le 5f$, builds five executions
+$\sigma_1,\dots,\sigma_5$ of it, and derives a contradiction from what
+some replicas cannot distinguish. To state this in Lean, one must say
+precisely what ``any protocol'' and ``an execution'' are. This section
+explains:
+\begin{itemize}
+  \item how protocols, runs and the power of the adversary are modelled
+  (\cref{sec:lb-model});
+  \item what the Lean theorem assumes and concludes, and why its
+  assumptions are (slightly) weaker than the paper's (\cref{sec:lb-compare});
+  \item how the five executions and the paper's operator
+  $\mathbf{K}^{R}_{\sigma}$ appear in Lean, and how the Lean proof of
+  Theorem~\pref{thm:leaderless-lower-bound} splits into two parts: the
+  construction of these executions, and the derivation of the
+  contradiction from them (\cref{sec:lb-abstract}).
+\end{itemize}
+
+\subsection{Protocols, runs and the adversary}\label{sec:lb-model}
+
+Protocols, runs and the admissible runs are defined in
+\file{LowerBound/Exec/Model.lean}.
+
+\begin{leanbox}[\lean{Automaton} (a protocol) and \lean{Run} (the adversary's choices)]
+\begin{code}
+structure Automaton extends System where
+  State : Type
+  Msg : Type
+  init  : Replica → State
+  trans : Replica → ℕ → State → (Replica → List Msg) → List (Id × Payload) → State
+  send  : Replica → ℕ → State → (Replica → List Msg) → List (Id × Payload) →
+            Replica → List Msg
+  exec  : Replica → ℕ → State → (Replica → List Msg) → List (Id × Payload) →
+            List (Id × Payload)
+  Δ : ℕ                                  -- the delay bound, in ticks
+  Δ_pos : 0 < Δ
+  hn3f1 : 3 * f + 1 ≤ toSystem.n
+
+structure Run (M : Automaton) where
+  byz : Finset M.Replica                 -- Byzantine replicas
+  gst : ℕ
+  submittedAt : M.Cmd → ℕ → Prop
+  correctClient : M.Cmd → Prop
+  reqAt : M.Replica → ℕ → List M.Cmd     -- requests delivered to r at time k
+  delay : M.Replica → M.Replica → ℕ → ℕ  -- delivery time of correct messages
+  byzOut : M.Replica → M.Replica → ℕ → List M.Msg   -- what Byzantine q sends r at k
+\end{code}
+\end{leanbox}
+
+\begin{itemize}
+\item \textbf{A protocol} is a state machine per replica. At each tick $k$ a
+  replica receives the messages and client requests delivered at $k$; it
+  moves to a new state, sends messages, and executes a list of commands.
+  The three functions \lean{trans}, \lean{send}, \lean{exec} make the protocol
+  \emph{deterministic}: identical local histories give identical behaviour,
+  which the paper's proof assumes (Lean proves it, \file{LowerBound/Exec/Instance.lean}).
+\item \textbf{Time} is discrete, counted in ticks, and the delay bound
+  \lean{Δ} is any positive number of ticks, fixed by the protocol. Every
+  replica steps at every tick, so a protocol can react to each delivery and
+  use timers of any number of ticks: with \lean{Δ} ticks per $\Delta$, any
+  fraction $m/\Delta$ of $\Delta$. In the paper's terms, round $K$ is the
+  ticks $[(K-1)\Delta, K\Delta)$, and ``by time $2\Delta$'' is ``at a tick
+  $\le$ \lean{2 * M.Δ}''.
+\item \textbf{A run} is what the adversary chooses: the Byzantine set, GST,
+  the clients' submissions and the delivery of requests, the delays of
+  messages between correct replicas, and the messages Byzantine replicas send.
+  The states, deliveries and executions of all replicas then follow, by
+  recursion on time (\lean{Run.state}, \lean{Run.inbox}, \lean{Run.execList}).
+  \lean{Run.trace} turns a run into a \lean{Trace} (\cref{sec:trace}): a
+  correct replica executes $c$ at time $k$ when $c$ first appears in its
+  \lean{exec} output at $k$.
+\end{itemize}
+
+\begin{leanbox}[\lean{Admissible}: what the adversary may do]
+\begin{code}
+structure Admissible (σ : Run M) : Prop where
+  byz_card : σ.byz.card ≤ M.f
+  sync : ∀ s r j, s ∉ σ.byz → r ∉ σ.byz →
+    j < σ.delay s r j ∧ σ.delay s r j ≤ max j σ.gst + M.Δ
+  req_valid : ∀ r k c, c ∈ σ.reqAt r k → ∃ t < k, σ.submittedAt c t
+  req_sync : ∀ c t, σ.correctClient c → σ.submittedAt c t → ∀ r, r ∉ σ.byz →
+    ∃ k, t < k ∧ k ≤ max t σ.gst + M.Δ ∧ c ∈ σ.reqAt r k
+  byz_sim : σ.ByzSimulates
+\end{code}
+\end{leanbox}
+
+The first four fields are the paper's system model:
+\begin{itemize}
+  \item at most $f$ Byzantine replicas;
+  \item partial synchrony with bound $\Delta$ after GST, and eventual delivery before;
+  \item requests cannot be forged;
+  \item a correct client's request reaches every correct replica.
+\end{itemize}
+The last one restricts Byzantine replicas to \emph{simulation}
+(\lean{Run.ByzSimulates}): whatever a Byzantine replica sends is part of what a
+correct replica would send on some local history that it really received.
+Byzantine replicas may still equivocate (one simulated history toward some
+replicas, another toward the others) and stay silent (crash). These are the
+two behaviours the proof uses, in $\sigma_2$ and $\sigma_4$, and in
+$\sigma_1$, $\sigma_3$ and $\sigma_5$. Simulation also respects the paper's
+PKI assumption: a Byzantine replica never forges a signature, since it only
+relays what it received.
+
+\subsection{The theorem and how it relates to the paper's}\label{sec:lb-compare}
+
+The theorem is \lean{fast_lower_bound_exec} (\cpageref{sec:glance}). Its hypothesis \lean{hspec} says that \lean{M} is a
+Fast BFT SMR protocol, in the weak sense of \cref{sec:weak-spec}, on
+every admissible run, with the protocol's own delay bound \lean{M.Δ}.
+
+\begin{notebox}[Where the Lean theorem is slightly stronger than the paper's]
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{A weaker specification is assumed.} \lean{WeakFastBFTSMR}
+  is implied by Definition~\pref{def:leaderless-bft-smr} (\lean{FastBFTSMR.weak}). So every protocol
+  that meets Definition~\pref{def:leaderless-bft-smr} meets \lean{hspec}, and the bound also covers
+  protocols that only provide \lean{PairwiseSafety}, latency for solo
+  commands, and no at-most-once guarantee.
+  \item \textbf{Correctness is required only against simulating Byzantine
+  replicas.} \lean{hspec} is only required on admissible runs, where Byzantine
+  replicas simulate correct ones: they may equivocate or stay silent, but send
+  nothing a correct replica would not send on some history it received. A
+  protocol correct against arbitrary Byzantine behaviour is in particular
+  correct against these, so \lean{hspec} is again a weaker assumption, and the
+  bound also covers protocols that only tolerate simulating Byzantine
+  replicas.
+\end{enumerate}
+\end{notebox}
+
+\paragraph{How the proof uses the specification.}
+The proof uses each property where the paper does.
+\begin{itemize}
+  \item \textbf{Solo latency}, in $\sigma_1$ and $\sigma_5$.
+  \item \textbf{External Validity}: replica $a$ has not executed $y$ by time~$2\Delta$ in $\sigma_2$.
+  \item \textbf{Liveness (both halves)}, in $\sigma_2$, $\sigma_3$ and $\sigma_4$.
+  \item \textbf{Pairwise Safety}, three times, each time on two replicas that
+  both execute both commands.
+\end{itemize}
+$R$ and $S$ are the first \emph{rounds} in which $b$ and $c$ execute $x$ or $y$
+(\cref{sec:lb-abstract}).
+Because Liveness is over payloads, ``$y$'' there means ``$y$ or any command
+with $y$'s payload''.
+
+\subsection{The five executions, and a second form of the statement}\label{sec:lb-abstract}
+As in the paper, the five executions are built explicitly, as runs of the
+protocol's state machine (\file{LowerBound/Exec/Runs.lean}), with the paper's schedule:
+the first round is the ticks $[0,\Delta)$, requests arrive at $\Delta$ or
+$2\Delta$, and messages take exactly $\Delta$ unless the adversary holds them
+until after GST.
+\begin{itemize}
+  \item \lean{soloRun} is $\sigma_1$ and $\sigma_5$;
+  \item \lean{splitRun} is $\sigma_3$;
+  \item \lean{midRun} is $\sigma_2$ and $\sigma_4$, where the Byzantine
+  replicas behave toward $A$ as in $\sigma_1$ (resp.\ $\sigma_5$) and toward
+  the others as in $\sigma_3$.
+\end{itemize}
+\paragraph{Rounds and steps.} The paper writes executions with
+$\mathbf{K}^{R}_{\sigma}$, the steps taken by the replicas of $R$ in round $K$
+of $\sigma$. Lean has the same operator, \lean{steps}, built from one step
+per replica and tick (\file{LowerBound/Protocol.lean}):
+
+\begin{leanbox}[Rounds, $\mathbf{K}^{R}_{\sigma}$ and indistinguishability]
+\begin{code}
+def InRound (k K : ℕ) : Prop := (K - 1) * M.Δ ≤ k ∧ k < K * M.Δ
+def steps (σ : M.Execution) (R : Finset M.Replica) (K : ℕ) : R → Fin M.Δ → M.Step :=
+  fun r i => M.step σ r ((K - 1) * M.Δ + i)                    -- K^R_σ
+def Agree (σ σ' : M.Execution) (r : M.Replica) (k : ℕ) : Prop :=   -- through time k
+  r ∉ M.Byz σ ∧ r ∉ M.Byz σ' ∧ ∀ j ≤ k, M.step σ r j = M.step σ' r j
+def SameSteps (σ σ' : M.Execution) (r : M.Replica) (K : ℕ) : Prop := -- through round K
+  r ∉ M.Byz σ ∧ r ∉ M.Byz σ' ∧
+    ∀ K', 1 ≤ K' → K' ≤ K → M.steps σ {r} K' = M.steps σ' {r} K'
+theorem sameSteps_iff_agree (hK : 1 ≤ K) :
+    M.SameSteps σ σ' r K ↔ M.Agree σ σ' r (K * M.Δ - 1)
+\end{code}
+\end{leanbox}
+
+A step is opaque in the proof. For a state machine, it is what the replica
+receives at that tick; what it does then follows by determinism. Each
+indistinguishability claim is stated as the paper states it:
+\begin{itemize}
+  \item $a$ cannot distinguish $\sigma_2$ from $\sigma_1$ \emph{through time
+  $2\Delta$} (\lean{Agree}), as in the paper.
+  \item $b$ cannot distinguish $\sigma_2$ from $\sigma_3$ \emph{through round
+  $R$} (\lean{SameSteps}): $\mathbf{K}^{b}_{\sigma_2} = \mathbf{K}^{b}_{\sigma_3}$
+  for $K \le R$. Symmetrically for $c$, $\sigma_4$ and $S$.
+\end{itemize}
+$R$ is a round (\lean{FirstExec}): $b$ executes $x$ or $y$ at some tick of round
+$R$, and at no tick before it.
+
+The paper's formula for $\sigma_3$,
+$\sigma'_3 = \mathit{submit}(x)\cdot\mathit{submit}(y)\cdot
+\mathbf{K}^{1}_{B\cup C\cup D\cup E}\cdot\mathbf{K}^{1}_{A}\cdot
+\mathbf{K}^{2}_{B\cup D,\sigma_1}\cdot\mathbf{K}^{2}_{C\cup E,\sigma_5}$, is
+proved as equalities of steps (\file{LowerBound/Exec/Theorem.lean}):
+\lean{run3_steps_round_1} ($\mathbf{K}^1$ is the same as in $\sigma_1$ and
+$\sigma_5$) and \lean{run3_steps_round_2}
+($\mathbf{K}^{2}_{B\cup D,\sigma_3} = \mathbf{K}^{2}_{B\cup D,\sigma_1}$ and
+$\mathbf{K}^{2}_{C\cup E,\sigma_3} = \mathbf{K}^{2}_{C\cup E,\sigma_5}$). The
+concatenation ``$\cdot$'' and ``$\in \mathcal{E}$'' are not modelled as such:
+each formula is read as these equalities, plus the admissibility of the run.
+
+The paper's two indistinguishability claims are lemmas about the runs:
+\lean{agree_outer} for $a$, and \lean{agree_inner} for $b$, which holds through
+time $R\Delta$ and so through round $R$. The contradiction then follows the
+paper's worlds one by one (\file{LowerBound/World*.lean},
+\file{LowerBound/Contradiction.lean}).
+
+The proof of the contradiction is carried out in
+\file{LowerBound/Theorem.lean} for an abstract protocol, given by its
+set of executions, with a hypothesis \lean{Realizable}: ``the adversary can
+produce the five executions''. The construction above discharges this
+hypothesis (\lean{Exec.realizable}). \lean{fast_lower_bound_exec} is the
+composition, and has no such hypothesis.
+
+% ================================================================ 4
+\section{The upper bounds}\label{sec:ub}
+
+The paper's main result is that Algorithms~\pref{alg:execute-committed}
+and~\pref{alg:replica-part-1} implement Fast BFT SMR with $n\ge 5f+1$
+replicas. This specification (Definition~\pref{def:leaderless-bft-smr},
+\cref{sec:def1,sec:def234}) consists of four properties:
+\begin{itemize}
+  \item \textbf{Safety}: correct replicas execute conflicting commands in
+  the same order;
+  \item \textbf{Liveness}: if finitely many commands are submitted, every
+  command submitted by a correct client or executed by a correct replica
+  is eventually executed by every correct replica;
+  \item \textbf{External Validity}: a correct replica executes only
+  submitted commands, each at most once;
+  \item \textbf{optimal execution latency}: after GST, a conflict-free
+  command submitted by a correct client at time $t$ is executed by every
+  correct replica by time $t+2\Delta$.
+\end{itemize}
+The first three are BFT SMR (Definition~\pref{def:generalized-leaderless-smr}),
+the last one is Definition~\pref{def:optimal-latency}.
+Section~\pref{sec:seven-f-protocol} gives a simpler protocol for $n\ge
+7f+1$. Unlike the lower bound, these results concern a specific protocol,
+given by pseudocode. Lean does not verify the pseudocode: it describes an
+execution of the protocol, and takes what the pseudocode guarantees as
+hypotheses. This section explains:
+\begin{itemize}
+  \item how an execution is described, and how its trace, on which
+  these four properties are stated, is obtained (\cref{sec:ub-shape});
+  \item the hypotheses, and the part of the paper each one restates
+  (\cref{sec:ub-hyps}); \cref{app:hyps,app:sevenf} give them in full;
+  \item what Lean proves from them, following the paper's proofs, and what
+  it takes from the paper without proof (\cref{sec:ub-derived});
+  \item what changes for the $n\ge 7f+1$ protocol (\cref{sec:sevenf}).
+\end{itemize}
+
+\subsection{The shape of the statement}\label{sec:ub-shape}
+
+The Lean development does not model the pseudocode as a program. Instead it describes \emph{one execution} of it, by
+its observable facts, and states as hypotheses what the pseudocode guarantees
+about these facts. Concretely, \lean{P : Protocol}
+(\file{Protocol.lean}) consists of:
+\begin{itemize}
+  \item \textbf{data}: replicas, identifiers with their rank order, payloads,
+  \lean{noop}, the set of correct replicas, and relations recording which
+  messages each replica sent (\lean{fastVoteSent r id (x,D)},
+  \lean{voteSent r id v val}, the content of \textsc{Status} and
+  \textsc{ValidateOk} messages), which requests it received, and what it
+  committed and executed;
+  \item \textbf{facts}: properties of these relations that the pseudocode
+  enforces at correct replicas, each tied to a line of Algorithm
+  \pref{alg:replica-part-1} or to a sentence of the
+  proofs' preamble (\cref{app:protocol}).
+\end{itemize}
+The paper's proofs reason the same way: they never follow the program
+step by step, but ask which messages exist and use properties of the
+handlers that sent them.
+
+\paragraph{Commits and valid proposals.} Two notions that the paper's
+proofs use throughout are defined from \lean{P}, not assumed
+(\file{Propose.lean}, \cref{app:propose}):
+\begin{itemize}
+  \item a \emph{commit} of a value for an instance (\lean{Commit}): $n-f$
+  matching \textsc{FastVote} messages, or $n-f$ matching \textsc{Vote}
+  messages of one view;
+  \item a \emph{valid proposal} (\lean{ValidPropose}): a value that the
+  coordinator of a view can justify from the \textsc{Status} messages of
+  $n-f$ replicas, by the priority rules of Algorithm
+  \pref{alg:replica-part-2}.
+\end{itemize}
+This keeps the hypotheses few. The paper proves several lemmas about valid
+proposals, for instance Lemma \pref{lem:fast-commit-propose-uniqueness}:
+if $n-f$ replicas fast-voted for $(x,D)$, every valid proposal is $(x,D)$.
+Had valid proposals been left abstract, such lemmas would have to be
+hypotheses. Since they are defined, Lean proves them, as the paper does, by
+induction on the view. The only hypothesis about proposals is that correct
+replicas respect the definition: a correct replica votes only for a valid
+proposal (\lean{VoteRequiresValidPropose}, line
+\pref{line:p2-send-vote}), the hypothesis \lean{hvrp} of the theorem.
+
+\paragraph{From the execution to a trace.} The four properties of
+Fast BFT SMR are properties of a trace (\cref{sec:trace}), as in the
+lower bound: which commands are submitted and when, which replica executes
+which command and when, and in which order.
+\lean{P} has no notion of time, and it executes instances, \lean{noop}
+included. \lean{T : TimedProtocol P} supplies the times: when each request
+is issued and received, and when each fast vote, commit and execution
+happens, with what the pseudocode and partial synchrony impose on them
+(\cref{app:timing}). \lean{Timing.trace} then reads the trace off the
+execution:
+\begin{itemize}
+  \item the command $(\mathit{id},x)$ is submitted at time $t$ if its
+  client issues the request \msg{Req}{\mathit{id},x} at time $t$;
+  \item replica $r$ executes $(\mathit{id},x)$ at time $\tau$ when it
+  executes at $\tau$ the value committed for $\mathit{id}$, with payload
+  $x\neq\mathsf{noop}$;
+  \item $r$'s execution order is its order on instances in \lean{P}.
+\end{itemize}
+\lean{noop} is left out because it is internal to the protocol: no client
+submits it, and executing it does nothing. The theorem's conclusion,
+\lean{T.trace.FastBFTSMR T.Δ T.gst}, states that this trace has the
+four properties.
+
+\subsection{The hypotheses}\label{sec:ub-hyps}
+
+The theorem \lean{fast_bft_smr} (\cpageref{sec:glance}) assumes the
+fields of \lean{P : Protocol} and of \lean{T : TimedProtocol P}, and four
+more arguments: \lean{hvrp}, \lean{hexec}, \lean{hlive} and \lean{hresub}.
+\Cref{tab:ub-hyps} lists them, each with the part of the paper it restates
+and the appendix that gives it in full. They are of three kinds.
+\begin{itemize}
+  \item \textbf{The pseudocode and the system model}, one handler at a
+  time: the fields of \lean{P} and \lean{T}, \lean{hvrp} (a correct
+  replica votes only for a valid proposal), and two fields of
+  \lean{hresub}: a correct client resubmits its command after
+  \lean{noop}, and replicas forward the requests of dependencies. Each
+  restates a line of the pseudocode, an assumption of the paper's model
+  ($n\ge 5f+1$, at most $f$ Byzantine, partial synchrony), or a sentence of
+  the paper.
+  \item \textbf{The execution algorithm}: \lean{hexec}, and the last field
+  of \lean{hresub}, describe Algorithm~\pref{alg:execute-committed}, a
+  graph algorithm (Tarjan's strongly connected components and topological
+  sort) whose correctness is independent of fault tolerance.
+  \item \textbf{Liveness lemmas of the paper}, taken as given. The fields of
+  \lean{hlive} are the per-view lemmas of Appendix~\pref{subsec:liveness}
+  and Lemma \pref{lem:finite-committed-instances}; they reason about views,
+  timers and message delays, which the untimed \lean{Protocol} does not
+  model.
+\end{itemize}
+None of the hypotheses mentions the properties being proved.
+
+\begin{table}[H]\small
+\caption{The hypotheses of \lean{fast_bft_smr}, the part of the paper
+each one restates, and the appendix that gives it in full.}\label{tab:ub-hyps}
+\begin{tabularx}{\textwidth}{@{}P{4.4cm}LP{2.4cm}@{}}
+\toprule
+Hypothesis & Content (paper source) & Details\\
+\midrule
+fields of \lean{Protocol} (\lean{P}) & Behaviour of the replica handlers: which messages a correct replica sends, and when; the content of its \textsc{Status} and \textsc{ValidateOk} messages (Algorithm \pref{alg:replica-part-1}; preamble of Appendix~\pref{subsec:safety}); $n\ge 5f+1$; at most $f$ Byzantine. & \cref{app:protocol}\\
+\lean{VoteRequiresValidPropose} (\lean{hvrp}) & ``A correct replica votes only after receiving a valid proposal'' (Appendix~\pref{subsec:safety}; line \pref{line:p2-send-vote}). & \cref{app:propose}\\
+\lean{ExecutionAxioms} (\lean{hexec}) & Algorithm \pref{alg:execute-committed}: only committed instances are executed; strongly connected components in topological order; inside one, by rank. & \cref{app:exec}\\
+\lean{LivenessAxioms} (\lean{hlive}) & The per-view liveness lemmas of Appendix~\pref{subsec:liveness}, stated individually, and Lemma \pref{lem:finite-committed-instances}. & \cref{app:liveness}\\
+\lean{ResubmissionAxioms} (\lean{hresub}) & A correct client resubmits after \lean{noop} (Section~\pref{sec:n-ge-5f-plus-1-protocol}, ``Resubmission''); forwarding of dependencies; the execution algorithm's termination. & \cref{app:resub}\\
+fields of \lean{Timing} (\lean{T}) & The fast-path handlers with timestamps, partial synchrony, and Algorithm \pref{alg:execute-committed} timed. & \cref{app:timing}\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{What is proved, and what is taken from the paper}\label{sec:ub-derived}
+
+The conclusion is the paper's: the trace has the four properties of
+Fast BFT SMR (Definition~\pref{def:leaderless-bft-smr}), for every
+execution that satisfies the hypotheses. From these hypotheses, Lean proves,
+following the paper's proofs:
+\begin{itemize}
+  \item every lemma of Appendix~\pref{subsec:safety}: the quorum lemmas, Lemmas
+  \pref{lem:valid-propose-implies-fast-votes} and
+  \pref{lem:fast-commit-propose-uniqueness} by induction on the view, the
+  conflict lemmas, \textbf{Invariants 1 and 2}, and the two-replica argument of the proof of \textbf{Theorem
+  \pref{thm:safety}};
+  \item in Appendix~\pref{subsec:liveness}: Lemma \pref{lem:commit-noop-progress} (by the same
+  induction on views), \textbf{Invariant 3} (the minimal-counterexample
+  argument), Lemma \pref{lem:commit-dep}, Lemma \pref{lem:bounded-retries}
+  (from the hypothesis that a correct client resubmits after \lean{noop}),
+  the commit half of Lemma \pref{lem:bounded-trans-deps}, and
+  \textbf{Theorem \pref{thm:liveness}};
+  \item \textbf{Theorem \pref{thm:optimistic-execution-latency}}, step by step;
+  \item the passage to Fast BFT SMR on the trace (\file{TraceSpec.lean}):
+  \lean{Safety} (\textbf{Theorem \pref{thm:safety}}) from this two-replica agreement and the relay half of Liveness
+  (every command on a cycle is executed by every correct replica, so the cycle
+  lies in one correct replica's order), and External Validity
+  (\textbf{Theorem \pref{thm:external-validity}}, both parts).
+\end{itemize}
+\Cref{app:index} lists each paper result with its Lean name and status.
+The difference with the paper lies in the steps that Lean takes from it
+without proof:
+
+\begin{notebox}[What the Lean theorem takes from the paper without proof]
+\begin{enumerate}[leftmargin=*]
+  \item \textbf{The pseudocode is not verified.} That Algorithms~\pref{alg:execute-committed} and~\pref{alg:replica-part-1} satisfy
+  the fields of \lean{Protocol} and \lean{Timing} is checked by reading, field
+  by field (\cref{app:protocol,app:timing}). This is the same step the paper's
+  proofs take when they invoke a line of the pseudocode.
+  \item \textbf{Some lemmas of the paper are assumed.} The liveness proof of
+  Appendix~\pref{subsec:liveness} rests on lemmas about the views of an
+  instance: a commit by a correct replica reaches every correct replica
+  (Lemma \pref{lem:liveness-commit-propagation}); once a correct replica
+  receives the request, correct replicas commit the instance or enter view
+  $1$, and keep moving to higher views while it is uncommitted (Lemmas
+  \pref{lem:liveness-enter-view-one} and \pref{lem:liveness-keep-advancing});
+  after GST, a view with a correct coordinator that is not blocked commits
+  the instance (Lemma \pref{lem:liveness-view-progress}). Their proofs reason
+  about timers and message delays, which the untimed \lean{Protocol} does not
+  record, so Lean takes these lemmas as hypotheses (\lean{LivenessAxioms},
+  \cref{app:liveness}), with Lemma \pref{lem:finite-committed-instances}
+  (finitely many instances have a valid request). From them, Lean proves
+  Invariant~3 and Theorem~\pref{thm:liveness} by the paper's arguments. Also
+  assumed: the behaviour of the execution algorithm,
+  Algorithm~\pref{alg:execute-committed} (\lean{ExecutionAxioms},
+  \lean{executes_of_all_deps_committed}).
+  \item \textbf{The finiteness premise of Liveness} enters through
+  \lean{finite_committed} (Lemma \pref{lem:finite-committed-instances}) and
+  through \lean{executes_of_all_deps_committed}, which implicitly needs a
+  finite set of transitive dependencies. Lean's Liveness holds in every
+  execution satisfying these hypotheses, and the paper derives them from
+  finitely many submitted commands.
+\end{enumerate}
+\end{notebox}
+
+\subsection{The $n\ge 7f+1$ protocol}\label{sec:sevenf}
+\file{SevenF/} follows the same pattern, with the differences of the
+protocol:
+\begin{itemize}
+  \item no \textsc{ValidateOk} messages and no \lean{Blocked} branch in
+  \lean{ValidPropose};
+  \item the stronger quorum arithmetic $n \ge 7f+1$, under which any two sets
+  of $n-3f$ replicas share a correct one.
+\end{itemize}
+Lean derives that this protocol never commits \lean{noop}
+(\lean{valid_propose_ne_noop}). Hence its liveness hypotheses are fewer
+(\cref{app:sevenf}): no blocking, no resubmission, and no finiteness of
+committed instances. Optimal execution latency is the same theorem as for
+$n\ge 5f+1$, since the fast path is identical: both instantiate
+\lean{FastPath.Timing.optLatency}.
+
+% ================================================================ APPENDICES
+\clearpage
+\appendix
+\crefalias{section}{appendix}\crefalias{subsection}{appendix}
+\section{The hypotheses of the $n\ge 5f+1$ upper bound}\label{app:hyps}
+
+Each field is listed with the part of the paper it restates. ``Correct''
+means the replica \lean{r} is in \lean{correct}. Facts about Byzantine
+replicas only concern well-formed messages, which carry valid signatures and
+identifiers.
+
+\subsection{\lean{Protocol} (\file{Protocol.lean})}\label{app:protocol}
+
+\begin{longtable}{@{}P{4.3cm}P{11.1cm}@{}}
+\toprule
+Field & Paper\\
+\midrule\endhead
+\multicolumn{2}{@{}l}{\emph{Data}}\\
+\lean{Replica}, \lean{f}, \lean{Id}, \lean{Payload}, \lean{pconflicts} & The system (\cref{sec:system}).\\
+\lean{instIdLT} & The fixed total rank order on instance identifiers (paper, Section~\pref{sec:overview}).\\
+\lean{noop} & The $\mathsf{noop}$ command.\\
+\lean{correct} & The correct replicas.\\
+\lean{fastVoteSent}, \lean{voteSent} & $r$ sent \msg{FastVote}{id,(x,D)} (line \pref{line:p1-send-fastvote}), \msg{Vote}{id,v,val} (line \pref{line:p2-send-vote}).\\
+\lean{sentStatus}, \lean{statusFV}, \lean{statusVote} & $r$ sent \textsc{Status} for view $v$ (line \pref{line:p1-send-status}), reporting a prior fast vote, or a prior vote of view $vv$.\\
+\lean{validateOkSent}, \lean{waitEntry} & $r$ sent \textsc{ValidateOk} (line \pref{line:p2-send-validateok}), with \msg{Req}{id',y} in its $\mathit{wait}$ set (line \pref{line:p2-add-wait}).\\
+\lean{reqReceived} & $r$ received \msg{Req}{id,x} (line \pref{line:p1-record-req}).\\
+\lean{correctClient} & The client that issued \msg{Req}{id,x} is correct.\\
+\lean{committedLocally}, \lean{executes}, \lean{execBefore} & $r$ committed (line \pref{line:p1-fast-commit} or \pref{line:p2-recovery-commit}); $r$ executed (Algorithm \pref{alg:execute-committed}); in this order.\\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Facts}}\\
+\lean{hnf}, \lean{hcorrect} & $n\ge 5f+1$; at least $n-f$ replicas are correct.\\
+\lean{noop_not_conflicts} & ``The $\mathsf{noop}$ command does not conflict with any other command'' (paper, Section~\pref{sec:model}).\\
+\lean{fastVoteSent_ne_noop} & Fast votes carry the client's payload, never $\mathsf{noop}$ (line \pref{line:p1-send-fastvote}; clients do not submit $\mathsf{noop}$).\\
+\lean{fastvote_cmd_unique} & A fast vote for $id$ carries the payload of any request for $id$: collision resistance of $\mathsf{VerifyId}$.\\
+\lean{fastvote_requested} & A correct replica fast-votes only for a request it recorded (line \pref{line:p1-record-req} precedes \pref{line:p1-send-fastvote}).\\
+\lean{fastvote_unique_per_replica}, \lean{vote_unique_per_replica} & A correct replica sends at most one \textsc{FastVote} per instance, one \textsc{Vote} per view (Appendix~\pref{subsec:safety}, preamble).\\
+\lean{fastvote_conflict_dep} & A correct replica fast-voting for conflicting $x$ (in $id$) and $y$ (in $id'\neq id$) puts the first in the dependencies of the second (line \pref{line:p1-compute-deps}; Lemma \pref{lem:fast-vote-dependency}).\\
+\lean{statusFV_unique_content}, \lean{statusVote_unique_content} & A valid \textsc{Status} contains at most one fast vote and one vote (Appendix~\pref{subsec:safety}, preamble).\\
+\lean{statusFV_truthful}, \lean{statusVote_truthful}, \lean{statusFV_sound}, \lean{statusVote_sound}, \lean{statusVote_view_lt} & ``A correct replica's \textsc{Status} truthfully reports its own prior fast vote, if any, and its own highest-view prior vote below the current view, if any'' (Appendix~\pref{subsec:safety}, preamble).\\
+\lean{waitEntry_or_dep_conflict} & A correct replica that sent \msg{FastVote}{id',(y,D')} and \msg{ValidateOk}{id,v,(x,D)}, with $id'<id$, $x\bowtie y$, $id'\notin D$, either lists $(id',y)$ in its $\mathit{wait}$ set or has $id\in D'$. The two cases depend on which message was sent first (Appendix~\pref{subsec:safety}, preamble; proof of Lemma \pref{lem:vote-conflict-propose}).\\
+\bottomrule
+\end{longtable}
+
+\subsection{Proposals and commits (\file{Propose.lean}, \file{Induction.lean})}\label{app:propose}
+
+These are definitions, except the last one.
+\begin{itemize}
+  \item \lean{Commit P id val}: there are $n-f$ matching \textsc{FastVote}
+  messages, or $n-f$ matching \textsc{Vote} messages of one view, for
+  $(\mathit{id},\mathit{val})$ (Appendix~\pref{subsec:safety}: ``a commit means either a fast or
+  slow commit'').
+  \item \lean{ValidPropose P id v val}: a valid
+  \msg{Propose}{id,v,val,\cdot,\cdot,\cdot} exists. It is justified by a
+  status quorum of $n-f$ replicas and the priority rules of Algorithm
+  \pref{alg:replica-part-2}:
+  \begin{enumerate}
+    \item an $n-3f$ vote threshold (line \pref{line:p2-propose-prior-val});
+    \item otherwise an $n-3f$ fast-vote threshold for $(x,D)$, after which the
+    coordinator collects an $n-f$ \textsc{ValidateOk} quorum $V$. Then
+    $\mathit{val}=(x,D)$ (line \pref{line:p2-propose-original}) unless $V$ reveals
+    a blocking conflict (\lean{Blocked}: a wait entry for a lower-ranked
+    instance committed with a conflicting, mutually independent value), in
+    which case $\mathit{val}=(\mathsf{noop},\emptyset)$ (line
+    \pref{line:p2-propose-noop-conflict});
+    \item otherwise the union of the dependencies of the $n-f$ fast votes in
+    $\mathit{fv}[\mathit{id}]$ (line \pref{line:p2-propose-union}).
+  \end{enumerate}
+  \item \lean{VoteRequiresValidPropose P} (a hypothesis): a correct replica
+  sends \msg{Vote}{id,v,val} only if \lean{ValidPropose P id v val}.
+\end{itemize}
+
+\subsection{\lean{ExecutionAxioms} (\file{Safety.lean})}\label{app:exec}
+
+All about Algorithm \pref{alg:execute-committed} at a correct replica, over the
+committed dependency graph (\lean{DepPath P id id'}: $id$ depends, transitively,
+on $id'$).
+\begin{itemize}
+  \item \lean{executes_commit}: only committed values are executed.
+  \item \lean{execBefore_total}, \lean{execBefore_asymm}, \lean{execBefore_trans}:
+  a replica executes in a sequence.
+  \item \lean{exec_topological}: if $id$ depends on $id'$ but not conversely
+  (different strongly connected components), $id'$ is executed first.
+  \item \lean{exec_rank}: if they depend on each other (same component), they
+  are executed in rank order.
+\end{itemize}
+These are the facts that Lemmas \pref{lem:execute-differ-iter} and
+\pref{lem:execute-same-iter} establish about the algorithm. From them and
+Invariants~1--2, Lean proves Theorem \pref{thm:safety}.
+
+\subsection{\lean{LivenessAxioms} (\file{Liveness.lean})}\label{app:liveness}
+
+They are stated over a view structure \lean{V : Views P}, with two predicates:
+\begin{itemize}
+  \item \lean{V.good id v}: view $v$ of $id$ has a correct coordinator and is
+  first entered by a correct replica after the time $t_0>\mathrm{GST}$ of Lemma
+  \pref{lem:liveness-view-progress};
+  \item \lean{V.blocks id v j}: in that view the coordinator waits for a
+  certificate of $j$ (line \pref{line:p2-wait-commit}).
+\end{itemize}
+``Correctly requested'' means that a correct replica received a request for
+the instance.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}P{3.8cm}L@{}}
+\toprule
+Field & Paper\\
+\midrule
+\lean{committedLocally_commit} & A replica commits only with a commit certificate.\\
+\lean{commit_propagates} & Lemma \pref{lem:liveness-commit-propagation}.\\
+\lean{advance} & Lemmas \pref{lem:liveness-enter-view-one} and \pref{lem:liveness-keep-advancing}, and correct coordinators in infinitely many views: an uncommitted, correctly requested instance has good views beyond any view.\\
+\lean{view_progress} & Lemma \pref{lem:liveness-view-progress}: a good view in which the coordinator is not blocked commits the instance.\\
+\lean{blocks_lower} & A coordinator only waits for lower-ranked instances.\\
+\lean{blocks_requested} & Before waiting for $j$, the coordinator disseminates its request (line \pref{line:p2-forward-waited-req}).\\
+\lean{finite_committed} & Lemma \pref{lem:finite-committed-instances}: finitely many instances have a valid request, hence finitely many are committed.\\
+\lean{unblock} & Once $j$ is committed, its certificate reaches every correct replica, and later waits on $j$ return at once (\pref{lem:liveness-commit-propagation}, line \pref{line:p2-wait-commit}).\\
+\bottomrule
+\end{tabularx}
+\end{center}
+From these, Lean proves Invariant~3 by the paper's argument: take the
+minimal-rank counterexample; the instances blocking it are lower-ranked and
+requested, hence committed by minimality, and finitely many; beyond some view
+none blocks it; and a good view beyond that commits it.
+
+\subsection{\lean{ResubmissionAxioms} (\file{LivenessFull.lean})}\label{app:resub}
+\begin{itemize}
+  \item \lean{resubmission}: Section~\pref{sec:n-ge-5f-plus-1-protocol}, ``Resubmission''. If the
+  instance of a correct client's request for $c$ commits \lean{noop}, the
+  client submits $c$ again, in a new request issued later, which reaches a
+  correct replica. From this hypothesis, Lean proves Lemma
+  \pref{lem:bounded-retries} by the paper's argument
+  (\lean{bounded_retries}): the client's instance commits $c$ or
+  \lean{noop} (Invariants 1 and 3); after \lean{noop}, the client
+  resubmits; if $c$ were never committed, its requests would be infinitely
+  many committed instances, contradicting Lemma
+  \pref{lem:finite-committed-instances}.
+  \item \lean{forward_deps}: lines
+  \pref{line:p1-forward-commit-req}--\pref{line:p1-forward-commit-req-end} and
+  reliable delivery. The requests of the dependencies of a non-\lean{noop}
+  commit reach a correct replica.
+  \item \lean{executes_of_all_deps_committed}: Algorithm
+  \pref{alg:execute-committed} executes an instance once all its transitive
+  dependencies are committed. This contains the finiteness of the transitive
+  closure used in the proof of Theorem \pref{thm:liveness} (``there is a time by
+  which all these dependencies are committed'').
+\end{itemize}
+
+\subsection{\lean{Timing} (\file{FastPath.lean})}\label{app:timing}
+
+\lean{Timing} adds times (natural numbers, any $\Delta$) to the events of the
+fast path. Its fields are the following.
+
+\begin{longtable}{@{}P{4.3cm}P{11.1cm}@{}}
+\toprule
+Field & Paper\\
+\midrule\endhead
+\lean{Δ}, \lean{gst}, \lean{reqSentAt}, \lean{knownAt}, \lean{fastVoteAt}, \lean{fvRecvAt}, \lean{inRecoveryAt}, \lean{commitAt}, \lean{executeAt} & The timed events: request issued; request in $\mathit{known}$; fast vote sent; fast vote received; view $\ge 1$ entered; committed; executed.\\
+\lean{knownAt_received}, \lean{executeAt_executes}, \lean{executes_timed}, \lean{received_known} & The timed events are those of the same execution as \lean{P}.\\
+\lean{reqSent_unique}, \lean{known_after_sent}, \lean{known_mono}, \lean{req_ne_noop} & $\mathsf{VerifyId}$: an identifier has one payload, and no one produces a request before its client does; $\mathit{known}$ only grows; clients never submit $\mathsf{noop}$.\\
+\lean{client_delivery}, \lean{fastVote_delivery} & Partial synchrony: a correct client's request, and a correct replica's fast vote, reach every correct replica within $\Delta$ after GST.\\
+\lean{fastVote_of_known} & Lines \pref{line:p1-record-req}--\pref{line:p1-send-fastvote}: a correct replica still in view $0$ that has the request has fast-voted.\\
+\lean{fastVote_deps} & Line \pref{line:p1-compute-deps}: the dependencies of a fast vote are exactly the conflicting instances in $\mathit{known}$ at that time.\\
+\lean{recovery_late} & Lines \pref{line:p1-wait-fast-path}--\pref{line:p1-enter-view1}: view $1$ is entered $\Delta$ after $n-f$ fast votes, one from a correct replica; later views require a correct replica in view $1$ first.\\
+\lean{fast_commit} & Line \pref{line:p1-fast-commit}, enabled in every view: $n-f$ matching fast votes commit.\\
+\anchor{f:known_of_commit}\lean{known_of_commit} & Line \pref{line:p1-commit-known}: a committed non-$\mathsf{noop}$ request is in $\mathit{known}$.\\
+\lean{execute_ready}, \lean{executed_committed}, \lean{execute_once} & Algorithm \pref{alg:execute-committed}: a committed instance whose other dependencies are executed is executed at once; only committed instances are executed; at most once (guard $id\notin\mathit{executed}$).\\
+\bottomrule
+\end{longtable}
+
+\section{The $n\ge 7f+1$ upper bound: differences}\label{app:sevenf}
+\begin{itemize}
+  \item \lean{SevenF.Protocol} has the fields of \cref{app:protocol}, without
+  \lean{validateOkSent}, \lean{waitEntry} and \lean{waitEntry_or_dep_conflict},
+  and with $n\ge 7f+1$.
+  \item \lean{ValidPropose} has the three priority branches, without
+  \lean{Blocked}. Lean derives that $\mathsf{noop}$ is never validly proposed
+  (\lean{valid_propose_ne_noop}), so never committed.
+  \item \lean{SevenF.LivenessAxioms} keeps \lean{committedLocally_commit},
+  \lean{commit_propagates}, \lean{advance} and \lean{view_progress}, over a
+  predicate \lean{good} on views. Lemma \pref{lem:sevenf-liveness-finite-blocking}
+  is derived from them (\lean{SevenF.invariant3}).
+  \item \lean{LivenessExtraAxioms} keeps \lean{forward_deps} and
+  \lean{executes_of_all_deps_committed}. There is no resubmission hypothesis:
+  a committed value carries the requested payload (\lean{commit_cmd_eq}).
+  \item \lean{ExecutionAxioms} and \lean{Timing} are those of the $5f+1$
+  protocol.
+\end{itemize}
+
+\section{Index: paper results and Lean declarations}\label{app:index}
+\emph{Derived}: proved in Lean. \emph{Hyp.}: a hypothesis of the theorem. \emph{Def.}: a definition.
+File names are relative to \file{FastBFT/}.
+
+\begin{longtable}{@{}P{4.2cm}P{5.3cm}P{3.9cm}P{1.5cm}@{}}
+\toprule
+Paper & Lean & File & Status\\
+\midrule\endhead
+\multicolumn{4}{@{}l}{\emph{Model}}\\
+Def.\ \pref{def:generalized-leaderless-smr} & \lean{BFTSMR} & \file{Model.lean} & def.\\
+Defs.\ \pref{def:conflict-free}, \pref{def:optimal-latency} & \lean{ConflictFree}, \lean{OptLatency} & \file{Model.lean} & def.\\
+Def.\ \pref{def:leaderless-bft-smr} & \lean{FastBFTSMR} & \file{Model.lean} & def.\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Lower bound}}\\
+Thm.\ \pref{thm:leaderless-lower-bound} & \lean{fast_lower_bound_exec} & \file{LowerBound/Exec/Theorem.lean} & Derived\\
+Worlds 1, 5; 3; 2, 4 & \lean{soloRun}; \lean{splitRun}; \lean{midRun} & \file{LowerBound/Exec/Runs.lean} & Derived\\
+Rounds, $\mathbf{K}^{R}_{\sigma}$ & \lean{InRound}, \lean{steps}, \lean{SameSteps} & \file{LowerBound/Protocol.lean} & Def.\\
+Formula for $\sigma_3$ & \lean{run3_steps_round_1}, \lean{run3_steps_round_2} & \file{LowerBound/Exec/Theorem.lean} & Derived\\
+$3f+1\le n$ & \lean{Automaton.hn3f1} & \file{LowerBound/Exec/Model.lean} & Hyp.\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{$n\ge 5f+1$, Appendix~\pref{subsec:safety}}}\\
+Lemmas \pref{lem:status-fastvote-unique}--\pref{lem:fast-vote-dependency} & \lean{status_fastvote_unique}, \dots, \lean{fast_vote_dependency} & \file{QuorumLemmas.lean} & Derived\\
+Lemma \pref{lem:valid-propose-implies-fast-votes} & \lean{valid_propose_implies_fast_votes} & \file{Induction.lean} & Derived\\
+Lemma \pref{lem:fast-commit-propose-uniqueness} & \lean{fast_commit_propose_uniqueness} & \file{FastCommitUniqueness.lean} & Derived\\
+Lemmas \pref{lem:vote-unique}--\pref{lem:fast-commit-cert-match}, Invariant 1 (Thm.\ \pref{thm:invariant-1}) & \lean{vote_unique}, \dots, \lean{invariant_1} & \file{Agreement.lean} & Derived\\
+Lemmas \pref{lem:fast-vote-conflict-propose}, \pref{lem:vote-conflict-propose}, Invariant 2 (Thm.\ \pref{thm:invariant-2}) & \lean{fast_vote_conflict_propose}, \lean{vote_conflict_propose}, \lean{invariant_2} & \file{Visibility.lean} & Derived\\
+Lemmas \pref{lem:execute-differ-iter}, \pref{lem:execute-same-iter} & \lean{ExecutionAxioms} & \file{Safety.lean} & Hyp.\\
+Thm.\ \pref{thm:safety} & \lean{safety} & \file{Safety.lean} & Derived\\
+Thm.\ \pref{thm:external-validity} & \lean{Timing.extValidity} (\lean{noCreation}, \lean{atMostOnce}) & \file{TraceSpec.lean} & Derived\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{$n\ge 5f+1$, Appendix~\pref{subsec:liveness}}}\\
+Lemmas \pref{lem:liveness-commit-propagation}--\pref{lem:liveness-view-progress} & \lean{LivenessAxioms} & \file{Liveness.lean} & Hyp.\\
+Lemma \pref{lem:liveness-finite-blocking} & \lean{someone_commits} (inside the proof of Invariant 3) & \file{Liveness.lean} & Derived\\
+Lemma \pref{lem:finite-committed-instances} & \lean{LivenessAxioms.finite_committed} & \file{Liveness.lean} & Hyp.\\
+Lemma \pref{lem:commit-noop-progress} & \lean{commit_noop_progress} & \file{LivenessFull.lean} & Derived\\
+Lemma \pref{lem:distinct-cmds} & none: a step in the proof of Lemma \pref{lem:finite-committed-instances}, a hypothesis & --- & ---\\
+Invariant 3 (Thm.\ \pref{thm:invariant3}) & \lean{invariant3} & \file{Liveness.lean} & Derived\\
+Lemma \pref{lem:commit-dep} & \lean{commit_dep} & \file{Liveness.lean} & Derived\\
+Lemma \pref{lem:bounded-retries} & \lean{bounded_retries} & \file{LivenessFull.lean} & Derived\\
+Lemma \pref{lem:bounded-trans-deps} & \lean{transitive_deps_committed} (finiteness: \lean{executes_of_all_deps_committed}) & \file{LivenessFull.lean} & Derived (part)\\
+Thm.\ \pref{thm:liveness} & \lean{liveness}, \lean{Timing.livenessRelay}, \lean{Timing.livenessSubmit} & \file{LivenessFull.lean}, \file{TraceSpec.lean} & Derived\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{Latency and Definition \pref{def:leaderless-bft-smr}}}\\
+Thm.\ \pref{thm:optimistic-execution-latency} & \lean{optimal_execution_latency} (\lean{Timing.optLatency}) & \file{OptimalLatency.lean}, \file{FastPath.lean} & Derived\\
+Definition~\pref{def:leaderless-bft-smr} & \lean{fast_bft_smr} & \file{Specification.lean} & Derived\\
+\midrule
+\multicolumn{4}{@{}l}{\emph{$n\ge 7f+1$}}\\
+Thms.\ \pref{thm:sevenf-invariant-1}, \pref{thm:sevenf-invariant-2}, Safety & \lean{SevenF.invariant_1}, \lean{SevenF.invariant_2}, \lean{SevenF.safety} & \file{SevenF/} & Derived\\
+Lemma \pref{lem:sevenf-liveness-finite-blocking} & \lean{SevenF.invariant3}, from \lean{advance} and \lean{view_progress} & \file{SevenF/Liveness.lean} & Derived\\
+Thm.\ \pref{thm:sevenf-liveness} & \lean{SevenF.liveness} & \file{SevenF/LivenessFull.lean} & Derived\\
+Definition~\pref{def:leaderless-bft-smr} & \lean{SevenF.fast_bft_smr} & \file{SevenF/Specification.lean} & Derived\\
+\bottomrule
+\end{longtable}
+
+\section{Checking the proof}\label{sec:reproduce}
+With Lean's toolchain manager \texttt{elan} installed (Lean 4.33.1, Mathlib
+v4.33.1), at the root of the repository:
+\begin{code}
+make verify     # = make nosorry build audit consistency
+\end{code}
+\begin{itemize}
+  \item \texttt{nosorry}: no \lean{sorry} or \lean{admit}, i.e.\ no proof
+  left unfinished.
+  \item \texttt{build}: compiles \file{FastBFT/}; each theorem is checked by
+  the kernel.
+  \item \texttt{audit}: runs \file{Audit.lean}, which prints the axioms each of
+  the main declarations depends on, and fails unless they are among
+  \lean{propext}, \lean{Classical.choice}, \lean{Quot.sound}.
+  \item \texttt{consistency}: checks the example instances of
+  \file{Consistency.lean}, which show that the hypotheses of each theorem
+  are not contradictory. A contradiction, from a slip in writing them,
+  would make the theorem hold vacuously.
+\end{itemize}
+
+\end{document}
